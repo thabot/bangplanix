@@ -23,10 +23,11 @@
     <PackageVersion Include="MiniExcel" Version="1.38.0" />
 
     <!-- Database Connectors -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="9.0.2" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="5.2.2" />
     <PackageVersion Include="Npgsql" Version="8.0.6" />
-    <PackageVersion Include="MySqlConnector" Version="2.4.0" />
+    <PackageVersion Include="MySqlConnector" Version="2.6.2" />
 
     <!-- Command Line & Hosting -->
     <PackageVersion Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
@@ -39,7 +40,7 @@
     <PackageVersion Include="Grpc.Tools" Version="2.69.0" />
 
     <!-- Security & Cryptography -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.2" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
 
     <!-- Testing & Benchmarks -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />

@@ -92,35 +92,106 @@ describe('Bangplanix Pricing Controller & QuestPDF Parity Tests', () => {
     assert.ok(res.error?.includes('valid customer email'));
   });
 
-  test('createCheckoutSession with card payment should route to Polar.sh checkout', async () => {
+  test('createCheckoutSession with card payment should route to Polar.sh checkout with correct tier & billing cycle pricing', async () => {
     const ctrl = new BangplanixPricingController();
-    const res = await ctrl.createCheckoutSession('professional', 'client@company.com', 'Client Name', 'card');
-    assert.strictEqual(res.success, true);
-    assert.ok(res.checkoutUrl);
-    assert.match(res.checkoutUrl, /^https:\/\/buy\.polar\.sh\/polar_cl_/);
-    assert.ok(res.checkoutUrl.includes('customer_email=client%40company.com'));
-    assert.strictEqual(res.amountUSD, 699);
+    const resAnnual = await ctrl.createCheckoutSession('professional', 'client@company.com', 'Client Name', 'card');
+    assert.strictEqual(resAnnual.success, true);
+    assert.ok(resAnnual.checkoutUrl);
+    assert.match(resAnnual.checkoutUrl, /^https:\/\/buy\.polar\.sh\/polar_cl_/);
+    assert.ok(resAnnual.checkoutUrl.includes('customer_email=client%40company.com'));
+    assert.strictEqual(resAnnual.amountUSD, 699);
+
+    ctrl.setBillingCycle('monthly');
+    const resMonthly = await ctrl.createCheckoutSession('professional', 'client@company.com', 'Client Name', 'card');
+    assert.strictEqual(resMonthly.amountUSD, 59);
+
+    const resEntMonthly = await ctrl.createCheckoutSession('enterprise', 'cto@company.com', 'CTO', 'card');
+    assert.strictEqual(resEntMonthly.amountUSD, 199);
+
+    ctrl.setBillingCycle('annual');
+    const resEntAnnual = await ctrl.createCheckoutSession('enterprise', 'cto@company.com', 'CTO', 'card');
+    assert.strictEqual(resEntAnnual.amountUSD, 1999);
   });
 
-  test('createCheckoutSession with full crypto gateway should route to NOWPayments with empty payCurrency', async () => {
-    const ctrl = new BangplanixPricingController();
-    const res = await ctrl.createCheckoutSession('professional', 'crypto-fan@bangplanix.io', 'Crypto User', 'nowpayments_full');
-    assert.strictEqual(res.success, true);
-    assert.ok(res.checkoutUrl);
-    assert.match(res.checkoutUrl, /^https:\/\/nowpayments\.io\/payment\/\?iid=/);
-    assert.ok(res.invoiceId);
+  test('createCheckoutSession with full crypto gateway sends empty payCurrency and valid redirect URLs', async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedBody = null;
+    globalThis.fetch = async (_url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({
+          invoiceId: 'inv_12345',
+          checkoutUrl: 'https://nowpayments.io/payment/?iid=inv_12345',
+          amountUSD: 699,
+          currency: 'USD'
+        })
+      };
+    };
+    try {
+      const ctrl = new BangplanixPricingController();
+      const res = await ctrl.createCheckoutSession('professional', 'crypto-fan@bangplanix.io', 'Crypto User', 'nowpayments_full');
+      assert.strictEqual(res.success, true);
+      assert.ok(res.checkoutUrl);
+      assert.match(res.checkoutUrl, /^https:\/\/nowpayments\.io\/payment\/\?iid=/);
+      assert.strictEqual(capturedBody.payCurrency, '');
+      assert.strictEqual(capturedBody.durationDays, 365);
+      assert.strictEqual(capturedBody.successUrl, 'https://bangplanix.95459654.xyz/lookup?payment=success');
+      assert.strictEqual(capturedBody.cancelUrl, 'https://thabot.github.io/bangplanix/pricing.html');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
-  test('createCheckoutSession should successfully connect to gateway and return invoice URL and deposit details', async () => {
-    const ctrl = new BangplanixPricingController();
-    const res = await ctrl.createCheckoutSession('professional', 'unit-test@bangplanix.io', 'Unit Tester', 'usdttrc20');
-    assert.strictEqual(res.success, true);
-    assert.ok(res.checkoutUrl);
-    assert.match(res.checkoutUrl, /^https:\/\/nowpayments\.io\/payment\/\?iid=/);
-    assert.ok(res.invoiceId);
-    assert.ok(res.payAddress, 'Direct deposit payAddress should be present');
-    assert.ok(res.payAmount, 'Deposit payAmount should be present');
-    assert.strictEqual(res.payCurrency, 'usdttrc20');
+  test('createCheckoutSession returns direct deposit details when gateway provides them', async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedBody = null;
+    globalThis.fetch = async (_url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({
+          invoiceId: 'inv_67890',
+          checkoutUrl: 'https://nowpayments.io/payment/?iid=inv_67890',
+          paymentId: 'pay_67890',
+          payAddress: 'TXYZ1234567890MockDepositAddress',
+          payAmount: 699.12,
+          payCurrency: 'usdttrc20',
+          amountUSD: 699,
+          currency: 'USD'
+        })
+      };
+    };
+    try {
+      const ctrl = new BangplanixPricingController();
+      const res = await ctrl.createCheckoutSession('professional', 'unit-test@bangplanix.io', 'Unit Tester', 'usdttrc20');
+      assert.strictEqual(res.success, true);
+      assert.ok(res.checkoutUrl);
+      assert.match(res.checkoutUrl, /^https:\/\/nowpayments\.io\/payment\/\?iid=/);
+      assert.ok(res.invoiceId);
+      assert.ok(res.payAddress, 'Direct deposit payAddress should be present');
+      assert.ok(res.payAmount, 'Deposit payAmount should be present');
+      assert.strictEqual(res.payCurrency, 'usdttrc20');
+      assert.strictEqual(capturedBody.payCurrency, 'usdttrc20');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('createCheckoutSession surfaces gateway error response cleanly', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: false,
+      text: async () => '{"error":"NOWPayments invoice API error (403)"}'
+    });
+    try {
+      const ctrl = new BangplanixPricingController();
+      const res = await ctrl.createCheckoutSession('professional', 'unit-test@bangplanix.io', 'Unit Tester', 'usdttrc20');
+      assert.strictEqual(res.success, false);
+      assert.ok(res.error?.includes('403'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

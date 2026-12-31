@@ -173,25 +173,39 @@ export class BangplanixPricingController {
       return { success: false, error: 'Please enter a valid customer email address.' };
     }
 
-    const tierCode = tierId === 'enterprise' ? 'ENTERPRISE' : 'PRO';
-    const durationDays = this.billingCycle === 'annual' ? 365 : 30;
+    const tierCode = tierId === 'enterprise' ? 'ENTERPRISE' : (tierId === 'oem' ? 'OEM' : 'PRO');
+    const isMonthly = this.billingCycle === 'monthly';
+    const durationDays = isMonthly ? 30 : 365;
+    const expectedAmountUsd =
+      tierCode === 'ENTERPRISE' ? (isMonthly ? 199 : 1999)
+      : tierCode === 'OEM' ? (isMonthly ? 399 : 3999)
+      : (isMonthly ? 59 : 699);
 
     // Direct Polar Checkout for Credit / Debit Card & Apple Pay
     const normalizedCurrency = payCurrency.trim().toLowerCase();
     if (normalizedCurrency === 'card') {
-      const polarBaseUrl = 'https://buy.polar.sh/polar_cl_n8PHJ8m7zUhDsCBUu1XeIxPmD8M8vQomdjBJL2fAuFw';
+      const polarLinks: Record<string, string> = {
+        PRO_annual: 'https://buy.polar.sh/polar_cl_n8PHJ8m7zUhDsCBUu1XeIxPmD8M8vQomdjBJL2fAuFw',
+        PRO_monthly: 'https://buy.polar.sh/polar_cl_n8PHJ8m7zUhDsCBUu1XeIxPmD8M8vQomdjBJL2fAuFw',
+        ENTERPRISE_annual: 'https://buy.polar.sh/polar_cl_n8PHJ8m7zUhDsCBUu1XeIxPmD8M8vQomdjBJL2fAuFw',
+        ENTERPRISE_monthly: 'https://buy.polar.sh/polar_cl_n8PHJ8m7zUhDsCBUu1XeIxPmD8M8vQomdjBJL2fAuFw'
+      };
+      const linkKey = `${tierCode}_${this.billingCycle}`;
+      const polarBaseUrl = polarLinks[linkKey] || polarLinks.PRO_annual;
       const checkoutUrl = `${polarBaseUrl}?customer_email=${encodeURIComponent(cleanEmail)}`;
       return {
         success: true,
         checkoutUrl,
         invoiceId: `polar_${Date.now()}`,
-        amountUSD: tierCode === 'ENTERPRISE' ? 1999 : 699,
+        amountUSD: expectedAmountUsd,
         currency: 'USD'
       };
     }
 
     try {
       const apiPayCurrency = (normalizedCurrency === 'nowpayments_full') ? '' : normalizedCurrency;
+      const successUrl = `${apiBase}/lookup?payment=success`;
+      const cancelUrl = 'https://thabot.github.io/bangplanix/pricing.html';
       const res = await fetch(`${apiBase}/api/v1/checkout/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -201,8 +215,8 @@ export class BangplanixPricingController {
           customerName: customerName.trim(),
           durationDays,
           payCurrency: apiPayCurrency,
-          successUrl: typeof window !== 'undefined' ? `${window.location.origin}/lookup?payment=success` : undefined,
-          cancelUrl: typeof window !== 'undefined' ? `${window.location.origin}/pricing.html` : undefined
+          successUrl,
+          cancelUrl
         })
       });
 
